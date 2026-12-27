@@ -1,0 +1,6 @@
+@KrikbuzzLive_HostAddress = http://localhost:5010
+
+GET {{KrikbuzzLive_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
