@@ -90,11 +90,24 @@ public class GeminiAiService(HttpClient http, IConfiguration config, ILogger<Gem
         if (q.Contains("team") || q.Contains("playing"))
             return $"Two teams are playing in this match: {match}.";
 
-        if (q.Contains("batter") || q.Contains("scorer") || q.Contains("batting") || q.Contains("runs"))
+        if (q.Contains("four") || q.Contains("six") || q.Contains("boundar"))
         {
-            var batters = root.GetProperty("topBatters");
+            int fours = root.GetProperty("fours").GetInt32();
+            int sixes = root.GetProperty("sixes").GetInt32();
+            return $"So far in this innings, {fours} four(s) and {sixes} six(es) have been hit.";
+        }
+
+        if (q.Contains("batter") || q.Contains("batsman") || q.Contains("scorer") || q.Contains("batting") || q.Contains("runs"))
+        {
+            var batters = root.GetProperty("batters");
             if (batters.GetArrayLength() == 0)
                 return $"No batting stats are available yet for {match}.";
+
+            if (q.Contains("least") || q.Contains("lowest") || q.Contains("min") || q.Contains("fewest"))
+            {
+                var lowest = batters[batters.GetArrayLength() - 1];
+                return $"{lowest.GetProperty("batter").GetString()} has scored the least runs so far with {lowest.GetProperty("runs").GetInt32()} runs off {lowest.GetProperty("balls").GetInt32()} balls.";
+            }
 
             var top = batters[0];
             return $"{top.GetProperty("batter").GetString()} is the top scorer with {top.GetProperty("runs").GetInt32()} runs off {top.GetProperty("balls").GetInt32()} balls. The team is currently at {score} ({overs} overs).";
@@ -102,7 +115,7 @@ public class GeminiAiService(HttpClient http, IConfiguration config, ILogger<Gem
 
         if (q.Contains("bowler") || q.Contains("wicket") || q.Contains("bowling"))
         {
-            var bowlers = root.GetProperty("topBowlers");
+            var bowlers = root.GetProperty("bowlers");
             if (bowlers.GetArrayLength() == 0)
                 return $"No bowling stats are available yet for {match}.";
 
@@ -126,7 +139,7 @@ public class GeminiAiService(HttpClient http, IConfiguration config, ILogger<Gem
         try
         {
             var host = "generativelanguage." + "googleapis.com";
-            var url = $"https://{host}/v1beta/models/{_model}:generateContent?key={_apiKey}";
+            var url = $"https://{host}/v1beta/models/{_model}:generateContent";
             var payload = new
             {
                 contents = new[] { new { parts = new[] { new { text = prompt } } } },
@@ -135,8 +148,11 @@ public class GeminiAiService(HttpClient http, IConfiguration config, ILogger<Gem
                     : new { responseMimeType = "text/plain", temperature = 0.5 }
             };
 
-            using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-            using var resp = await http.PostAsync(url, content);
+            using var request = new HttpRequestMessage(HttpMethod.Post, url);
+            request.Headers.Add("x-goog-api-key", _apiKey);
+            request.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+
+            using var resp = await http.SendAsync(request);
             if (!resp.IsSuccessStatusCode)
             {
                 var err = await resp.Content.ReadAsStringAsync();

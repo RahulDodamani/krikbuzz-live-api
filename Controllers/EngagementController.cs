@@ -17,7 +17,6 @@ public class EngagementController(
     GeminiAiService aiService,
     MatchWebSocketHub hub) : ControllerBase
 {
-    // Sliding window rate limiter: max 5 messages per 10 seconds per user
     private static readonly ConcurrentDictionary<Guid, Queue<DateTime>> RateWindows = new();
 
     [HttpGet("chat")]
@@ -47,11 +46,9 @@ public class EngagementController(
         if (!Guid.TryParse(userIdStr, out var userId))
             return Unauthorized();
 
-        // 1. Check 5 messages / 10 seconds rate limit
         if (IsRateLimited(userId))
             return StatusCode(StatusCodes.Status429TooManyRequests, new { error = "Rate limit exceeded (max 5 messages per 10 seconds)." });
 
-        // 2. AI Moderation check
         if (await aiService.IsChatAbusiveAsync(req.Text))
             return UnprocessableEntity(new { error = "Message blocked by moderation policy." });
 
@@ -88,19 +85,17 @@ public class EngagementController(
             .OrderBy(b => b.Seq)
             .ToListAsync();
 
-        var topBatters = balls
+        var batters = balls
             .GroupBy(b => b.Batter)
             .Select(g => new { batter = g.Key, runs = g.Sum(x => x.RunsScored), balls = g.Count(x => x.IsLegal) })
             .OrderByDescending(x => x.runs)
-            .Take(3)
             .ToList();
 
-        var topBowlers = balls
+        var bowlers = balls
             .GroupBy(b => b.Bowler)
             .Select(g => new { bowler = g.Key, wickets = g.Count(x => x.IsWicket), runsConceded = g.Sum(x => x.RunsScored) })
             .OrderByDescending(x => x.wickets)
             .ThenBy(x => x.runsConceded)
-            .Take(3)
             .ToList();
 
         var recentSix = balls.TakeLast(6).Select(b =>
@@ -114,8 +109,10 @@ public class EngagementController(
             score = $"{match.Runs}/{match.Wickets}",
             overs = MatchService.FormatOvers(match.LegalBalls),
             runRate = MatchService.CalcRunRate(match.Runs, match.LegalBalls),
-            topBatters,
-            topBowlers,
+            fours = balls.Count(b => b.RunsScored == 4),
+            sixes = balls.Count(b => b.RunsScored == 6),
+            batters,
+            bowlers,
             lastSixBalls = recentSix
         };
 
