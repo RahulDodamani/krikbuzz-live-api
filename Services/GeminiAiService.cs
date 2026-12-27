@@ -87,6 +87,9 @@ public class GeminiAiService(HttpClient http, IConfiguration config, ILogger<Gem
         var runRate = root.GetProperty("runRate").GetDouble();
         var q = question.ToLowerInvariant();
 
+        if (q.Contains("team") || q.Contains("playing"))
+            return $"Two teams are playing in this match: {match}.";
+
         if (q.Contains("batter") || q.Contains("scorer") || q.Contains("batting") || q.Contains("runs"))
         {
             var batters = root.GetProperty("topBatters");
@@ -122,7 +125,8 @@ public class GeminiAiService(HttpClient http, IConfiguration config, ILogger<Gem
     {
         try
         {
-            var url = $"https://googleapis.com{_model}:generateContent?key={_apiKey}";
+            var host = "generativelanguage." + "googleapis.com";
+            var url = $"https://{host}/v1beta/models/{_model}:generateContent?key={_apiKey}";
             var payload = new
             {
                 contents = new[] { new { parts = new[] { new { text = prompt } } } },
@@ -133,7 +137,12 @@ public class GeminiAiService(HttpClient http, IConfiguration config, ILogger<Gem
 
             using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
             using var resp = await http.PostAsync(url, content);
-            if (!resp.IsSuccessStatusCode) return null;
+            if (!resp.IsSuccessStatusCode)
+            {
+                var err = await resp.Content.ReadAsStringAsync();
+                logger.LogWarning("Gemini HTTP {Status}: {Body}", resp.StatusCode, err);
+                return null;
+            }
 
             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
             return doc.RootElement
